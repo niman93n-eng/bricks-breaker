@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101a2b">
+<title>Bricks Breaker</title>
+
+<style>
+*{
+    box-sizing:border-box;
+    -webkit-tap-highlight-color:transparent;
+}
+
+body{
+    margin:0;
+    background:#101a2b;
+    color:white;
+    font-family:Arial,sans-serif;
+    display:flex;
+    justify-content:center;
+    min-height:100vh;
+}
+
+.app{
+    width:100%;
+    max-width:480px;
+    padding:12px;
+}
+
+header{
+    text-align:center;
+    margin:5px 0 12px;
+}
+
+h1{
+    font-size:29px;
+    color:#16bce9;
+    margin:8px 0;
+    letter-spacing:1px;
+}
+
+.stats{
+    display:flex;
+    justify-content:space-around;
+    align-items:center;
+    gap:5px;
+    margin-bottom:13px;
+    background:#19283b;
+    border-radius:12px;
+    padding:12px 5px;
+}
+
+.stat{
+    text-align:center;
+    font-size:12px;
+    color:#c5d5e7;
+}
+
+.stat strong{
+    display:block;
+    font-size:19px;
+    color:white;
+    margin-top:5px;
+}
+
+.hearts{
+    color:#ff4d76;
+    font-size:19px;
+    letter-spacing:2px;
+}
+
+.game-container{
+    position:relative;
+    width:100%;
+    border:3px solid #159bc5;
+    border-radius:19px;
+    overflow:hidden;
+    background:#192b40;
+    box-shadow:0 0 12px #00a9df55;
+}
+
+canvas{
+    display:block;
+    width:100%;
+    height:auto;
+    touch-action:none;
+}
+
+.overlay{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    background:#101a2bdd;
+    text-align:center;
+    padding:20px;
+}
+
+.overlay h2{
+    color:#19bce9;
+    font-size:29px;
+    margin-bottom:8px;
+}
+
+.overlay p{
+    color:#d0dce9;
+    font-size:14px;
+    line-height:1.8;
+    max-width:280px;
+}
+
+button{
+    border:none;
+    border-radius:12px;
+    background:#00a9d8;
+    color:white;
+    padding:13px 19px;
+    font-size:14px;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+button:active{
+    transform:scale(.96);
+}
+
+.buttons{
+    display:flex;
+    gap:9px;
+    margin-top:13px;
+}
+
+.buttons button{
+    flex:1;
+}
+
+.secondary{
+    background:#263c54;
+}
+
+.hint{
+    color:#9aaec3;
+    text-align:center;
+    font-size:12px;
+    line-height:1.8;
+    margin-top:13px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<header>
+    <h1>🧱 Bricks Breaker</h1>
+</header>
+
+<div class="stats">
+
+    <div class="stat">
+        SCORE
+        <strong id="score">0</strong>
+    </div>
+
+    <div class="stat">
+        LIVES
+        <strong class="hearts" id="lives">❤️❤️❤️</strong>
+    </div>
+
+    <div class="stat">
+        BEST
+        <strong id="best">0</strong>
+    </div>
+
+</div>
+
+<div class="game-container">
+
+<canvas id="game" width="420" height="620"></canvas>
+
+<div class="overlay" id="overlay">
+
+    <h2 id="overlayTitle">Bricks Breaker</h2>
+
+    <p id="overlayText">
+        Break all the bricks and get the highest score!
+        <br>
+        Move the paddle to control the ball.
+    </p>
+
+    <button id="mainButton">START GAME</button>
+
+</div>
+
+</div>
+
+<div class="buttons">
+
+    <button class="secondary" id="pauseButton">
+        PAUSE
+    </button>
+
+    <button class="secondary" id="restartButton">
+        RESTART
+    </button>
+
+</div>
+
+<div class="hint">
+    Move your finger or mouse to control the paddle.
+    <br>
+    Press SPACE to launch the ball.
+</div>
+
+</div>
+
+<script>
+
+"use strict";
+
+// ELEMENTS
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const $ = id => document.getElementById(id);
+
+// GAME DATA
+
+let score = 0;
+let level = 1;
+let lives = 3;
+
+let best = 0;
+
+try{
+    best = Number(localStorage.getItem("bricksBest")) || 0;
+}catch(e){}
+
+let running = false;
+let paused = false;
+let launched = false;
+
+let animation = null;
+
+let bricks = [];
+let particles = [];
+
+// COLORS
+
+const brickColors = [
+    "#ff606a",
+    "#ff982e",
+    "#ffd12e",
+    "#10cf8a",
+    "#12bce8",
+    "#a47ae8"
+];
+
+// PADDLE
+
+const paddle = {
+    x:165,
+    y:585,
+    w:90,
+    h:12,
+    speed:7
+};
+
+// BALL
+
+const ball = {
+    x:210,
+    y:570,
+    r:7,
+    dx:3,
+    dy:-4
+};
+
+// UI
+
+function updateUI(){
+
+    $("score").textContent = score;
+    $("best").textContent = best;
+
+    $("lives").textContent =
+        "❤️".repeat(lives) + "🖤".repeat(3-lives);
+
+}
+
+// CREATE BRICKS
+
+function createBricks(){
+
+    bricks = [];
+
+    const rows = Math.min(6 + Math.floor((level-1)/2),9);
+    const cols = 8;
+
+    const brickWidth = 45;
+    const brickHeight = 19;
+    const gap = 7;
+
+    const totalWidth =
+        cols * brickWidth + (cols-1)*gap;
+
+    const startX = (420-totalWidth)/2;
+
+    for(let r=0;r<rows;r++){
+
+        for(let c=0;c<cols;c++){
+
+            bricks.push({
+
+                x:startX+c*(brickWidth+gap),
+                y:65+r*32,
+
+                w:brickWidth,
+                h:brickHeight,
+
+                color:brickColors[r%brickColors.length],
+
+                hp: level>3 && Math.random()<0.15 ? 2 : 1,
+
+                alive:true
+
+            });
+
+        }
+
+    }
+
+}
+
+// RESET BALL
+
+function resetBall(){
+
+    ball.x = paddle.x+paddle.w/2;
+    ball.y = paddle.y-15;
+
+    ball.dx = Math.random()>0.5 ? 3 : -3;
+    ball.dy = -4;
+
+    launched = false;
+
+}
+
+// START GAME
+
+function startGame(){
+
+    score = 0;
+    level = 1;
+    lives = 3;
+
+    paddle.x = 165;
+
+    particles = [];
+
+    createBricks();
+    resetBall();
+
+    running = true;
+    paused = false;
+
+    $("overlay").style.display = "none";
+
+    $("pauseButton").textContent = "PAUSE";
+
+    updateUI();
+
+    cancelAnimationFrame(animation);
+
+    loop();
+
+}
+
+// RESTART
+
+function restartGame(){
+
+    running = false;
+    paused = false;
+
+    cancelAnimationFrame(animation);
+
+    startGame();
+
+}
+
+// OVERLAY
+
+function showOverlay(title,text,button){
+
+    $("overlayTitle").textContent = title;
+    $("overlayText").textContent = text;
+    $("mainButton").textContent = button;
+
+    $("overlay").style.display = "flex";
+
+}
+
+// PARTICLES
+
+function createParticles(x,y,color){
+
+    for(let i=0;i<9;i++){
+
+        particles.push({
+
+            x:x,
+            y:y,
+
+            dx:(Math.random()-0.5)*5,
+            dy:(Math.random()-0.5)*5,
+
+            life:25,
+            color:color
+
+        });
+
+    }
+
+}
+
+// DRAW GAME
+
+function draw(){
+
+    ctx.clearRect(0,0,420,620);
+
+    // BACKGROUND
+
+    ctx.fillStyle = "#192b40";
+    ctx.fillRect(0,0,420,620);
+
+    // BRICKS
+
+    for(const b of bricks){
+
+        if(!b.alive) continue;
+
+        ctx.fillStyle = b.color;
+
+        ctx.beginPath();
+
+        ctx.roundRect(
+            b.x,
+            b.y,
+            b.w,
+            b.h,
+            6
+        );
+
+        ctx.fill();
+
+        if(b.hp>1){
+
+            ctx.fillStyle = "#ffffff";
+
+            ctx.font = "12px Arial";
+            ctx.textAlign = "center";
+
+            ctx.fillText(
+                b.hp,
+                b.x+b.w/2,
+                b.y+14
+            );
+
+        }
+
+    }
+
+    // PADDLE
+
+    ctx.save();
+
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "#00bce9";
+
+    ctx.fillStyle = "#00bce9";
+
+    ctx.beginPath();
+
+    ctx.roundRect(
+        paddle.x,
+        paddle.y,
+        paddle.w,
+        paddle.h,
+        9
+    );
+
+    ctx.fill();
+
+    ctx.restore();
+
+    // BALL
+
+    ctx.save();
+
+    ctx.shadowBlur = 17;
+    ctx.shadowColor = "#ffffff";
+
+    ctx.fillStyle = "#ffffff";
+
+    ctx.beginPath();
+
+    ctx.arc(
+        ball.x,
+        ball.y,
+        ball.r,
+        0,
+        Math.PI*2
+    );
+
+    ctx.fill();
+
+    ctx.restore();
+
+    // PARTICLES
+
+    for(const p of particles){
+
+        ctx.globalAlpha = p.life/25;
+
+        ctx.fillStyle = p.color;
+
+        ctx.fillRect(p.x,p.y,4,4);
+
+    }
+
+    ctx.globalAlpha = 1;
+
+}
+
+// COLLISION CHECK
+
+function collide(ball,brick){
+
+    return (
+        ball.x+ball.r>brick.x &&
+        ball.x-ball.r<brick.x+brick.w &&
+        ball.y+ball.r>brick.y &&
+        ball.y-ball.r<brick.y+brick.h
+    );
+
+}
+
+// GAME UPDATE
+
+function update(){
+
+    if(!running || paused) return;
+
+    // BALL WAITING
+
+    if(!launched){
+
+        ball.x = paddle.x+paddle.w/2;
+        ball.y = paddle.y-15;
+
+    }else{
+
+        ball.x += ball.dx;
+        ball.y += ball.dy;
+
+        // WALL COLLISION
+
+        if(ball.x-ball.r<0){
+
+            ball.x=ball.r;
+            ball.dx=Math.abs(ball.dx);
+
+        }
+
+        if(ball.x+ball.r>420){
+
+            ball.x=420-ball.r;
+            ball.dx=-Math.abs(ball.dx);
+
+        }
+
+        if(ball.y-ball.r<0){
+
+            ball.y=ball.r;
+            ball.dy=Math.abs(ball.dy);
+
+        }
+
+        // PADDLE COLLISION
+
+        if(
+            ball.dy>0 &&
+            ball.y+ball.r>=paddle.y &&
+            ball.y-ball.r<=paddle.y+paddle.h &&
+            ball.x>=paddle.x &&
+            ball.x<=paddle.x+paddle.w
+        ){
+
+            const hit =
+                (ball.x-(paddle.x+paddle.w/2))/(paddle.w/2);
+
+            ball.dx = hit*5;
+
+            ball.dy = -Math.sqrt(
+                Math.max(9,36-ball.dx*ball.dx)
+            );
+
+            ball.y = paddle.y-ball.r;
+
+        }
+
+        // BRICK COLLISION
+
+        for(const b of bricks){
+
+            if(!b.alive) continue;
+
+            if(collide(ball,b)){
+
+                b.hp--;
+
+                if(b.hp<=0){
+
+                    b.alive=false;
+
+                    score+=10;
+
+                    createParticles(
+                        b.x+b.w/2,
+                        b.y+b.h/2,
+                        b.color
+                    );
+
+                    if(score>best){
+
+                        best=score;
+
+                        try{
+                            localStorage.setItem(
+                                "bricksBest",
+                                String(best)
+                            );
+                        }catch(e){}
+
+                    }
+
+                    updateUI();
+
+                }
+
+                ball.dy *= -1;
+
+                break;
+
+            }
+
+        }
+
+        // BALL LOST
+
+        if(ball.y-ball.r>620){
+
+            lives--;
+
+            updateUI();
+
+            if(lives<=0){
+
+                running=false;
+
+                showOverlay(
+                    "GAME OVER",
+                    "Your final score: "+score,
+                    "PLAY AGAIN"
+                );
+
+                return;
+
+            }
+
+            resetBall();
+
+        }
+
+        // NEXT LEVEL
+
+        if(bricks.length>0 && bricks.every(b=>!b.alive)){
+
+            level++;
+
+            createBricks();
+
+            resetBall();
+
+        }
+
+    }
+
+    // PARTICLES
+
+    particles = particles.filter(p=>p.life>0);
+
+    for(const p of particles){
+
+        p.x+=p.dx;
+        p.y+=p.dy;
+
+        p.life--;
+
+    }
+
+}
+
+// MAIN LOOP
+
+function loop(){
+
+    if(!running || paused) return;
+
+    update();
+    draw();
+
+    animation=requestAnimationFrame(loop);
+
+}
+
+// PADDLE CONTROL
+
+function movePaddle(clientX){
+
+    const rect=canvas.getBoundingClientRect();
+
+    const x=(clientX-rect.left)*420/rect.width;
+
+    paddle.x=Math.max(
+        0,
+        Math.min(420-paddle.w,x-paddle.w/2)
+    );
+
+}
+
+// MOUSE AND TOUCH
+
+canvas.addEventListener("pointermove",e=>{
+
+    movePaddle(e.clientX);
+
+});
+
+canvas.addEventListener("pointerdown",e=>{
+
+    e.preventDefault();
+
+    movePaddle(e.clientX);
+
+    if(running && !paused && !launched){
+
+        launched=true;
+
+    }
+
+});
+
+// KEYBOARD
+
+document.addEventListener("keydown",e=>{
+
+    if(e.key==="ArrowLeft"){
+
+        paddle.x=Math.max(0,paddle.x-22);
+
+    }
+
+    if(e.key==="ArrowRight"){
+
+        paddle.x=Math.min(420-paddle.w,paddle.x+22);
+
+    }
+
+    if(e.code==="Space"){
+
+        e.preventDefault();
+
+        if(running && !paused){
+
+            launched=true;
+
+        }
+
+    }
+
+});
+
+// START BUTTON
+
+$("mainButton").onclick=()=>{
+
+    if(!running){
+
+        startGame();
+
+    }else if(paused){
+
+        paused=false;
+
+        $("overlay").style.display="none";
+
+        $("pauseButton").textContent="PAUSE";
+
+        loop();
+
+    }else if(!launched){
+
+        launched=true;
+
+    }
+
+};
+
+// PAUSE BUTTON
+
+$("pauseButton").onclick=()=>{
+
+    if(!running) return;
+
+    paused=!paused;
+
+    if(paused){
+
+        cancelAnimationFrame(animation);
+
+        $("pauseButton").textContent="RESUME";
+
+        showOverlay(
+            "PAUSED",
+            "Take a break. Your game is waiting!",
+            "RESUME"
+        );
+
+    }else{
+
+        $("overlay").style.display="none";
+
+        $("pauseButton").textContent="PAUSE";
+
+        loop();
+
+    }
+
+};
+
+// RESTART BUTTON
+
+$("restartButton").onclick=restartGame;
+
+// INITIALIZE
+
+updateUI();
+draw();
+
+</script>
+
+</body>
+</html>
